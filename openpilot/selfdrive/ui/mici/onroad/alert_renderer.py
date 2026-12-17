@@ -1,4 +1,5 @@
 import time
+from collections.abc import Callable
 from enum import StrEnum
 from typing import NamedTuple
 import raylib_nb as rl
@@ -9,12 +10,15 @@ from openpilot.selfdrive.ui.onroad.alert_renderer import Alert, get_alert
 from openpilot.selfdrive.ui.ui_state import ui_state
 from openpilot.common.filter_simple import BounceFilter, FirstOrderFilter
 from openpilot.system.ui.lib.application import gui_app, FontWeight, TextAlignment
+from openpilot.system.ui.lib.text_measure import measure_text_cached
 from openpilot.system.ui.widgets import Widget
 from openpilot.system.ui.widgets.label import UnifiedLabel
 
 AlertStatus = log.SelfdriveState.AlertStatus
 
-ALERT_MARGIN = 18
+ALERT_MARGIN = 20
+ALERT_TITLE_LETTER_SPACING = -0.02
+ALERT_TITLE_MIN_FONT = 64
 
 ALERT_FONT_SMALL = 66 - 50
 ALERT_FONT_BIG = 88 - 40
@@ -49,11 +53,12 @@ class AlertLayout(NamedTuple):
 
 
 class AlertRenderer(Widget):
-  def __init__(self):
+  def __init__(self, alert_source: Callable[[], Alert | None] | None = None):
     super().__init__()
+    self._alert_source = alert_source or (lambda: get_alert(ui_state.sm))
 
     self._alert_text1_label = UnifiedLabel(text="", font_size=ALERT_FONT_BIG, font_weight=FontWeight.DISPLAY, line_height=0.86,
-                                           letter_spacing=-0.02)
+                                           letter_spacing=ALERT_TITLE_LETTER_SPACING)
     self._alert_text2_label = UnifiedLabel(text="", font_size=ALERT_FONT_SMALL, font_weight=FontWeight.ROMAN, line_height=0.86,
                                            letter_spacing=0.025)
 
@@ -71,7 +76,9 @@ class AlertRenderer(Widget):
     self._last_icon_side: IconSide | None = None
 
     self._load_icons()
-    ui_state.add_offroad_transition_callback(self._offroad_transition)
+    # custom sources (driver camera preview) are recreated per dialog, so don't register a callback that keeps them alive
+    if alert_source is None:
+      ui_state.add_offroad_transition_callback(self._offroad_transition)
 
   def _offroad_transition(self):
     # Don't fade out an alert from the previous onroad session
@@ -84,7 +91,7 @@ class AlertRenderer(Widget):
     self._txt_blind_spot_right = gui_app.texture('icons_mici/onroad/blind_spot_left.png', 134, 150, flip_x=True)
 
   def will_render(self) -> tuple[Alert | None, bool]:
-    alert = get_alert(ui_state.sm)
+    alert = self._alert_source()
     return alert or self._prev_alert, alert is None
 
   def _icon_helper(self, alert: Alert) -> AlertLayout:
@@ -133,7 +140,7 @@ class AlertRenderer(Widget):
 
     # create text rect based on icon presence
     text_x = self._rect.x + ALERT_MARGIN
-    text_width = self._rect.width - ALERT_MARGIN
+    text_width = self._rect.width - 2 * ALERT_MARGIN
     if icon_side == 'left':
       text_x = self._rect.x + self._txt_turn_signal_right.width
       text_width = self._rect.width - ALERT_MARGIN - self._txt_turn_signal_right.width
@@ -151,7 +158,7 @@ class AlertRenderer(Widget):
     return AlertLayout(text_rect, icon_layout)
 
   def _render(self, rect: rl.Rectangle) -> bool:
-    alert = get_alert(ui_state.sm)
+    alert = self._alert_source()
 
     # Animate fade and slide in/out
     self._alert_y_filter.update(self._rect.y - 50 if alert is None else self._rect.y)
@@ -242,6 +249,13 @@ class AlertRenderer(Widget):
 
     if icon_side is not None:
       font_size -= 10
+
+    # keep one-line titles on one line next to the confidence ball
+    if '\n' not in alert_text1 and ' ' in alert_text1:
+      font = gui_app.font(FontWeight.DISPLAY)
+      while font_size > ALERT_TITLE_MIN_FONT and \
+            measure_text_cached(font, alert_text1, font_size, font_size * ALERT_TITLE_LETTER_SPACING).x > alert_layout.text_rect.width:
+        font_size -= 2
 
     color = rl.Color(255, 255, 255, int(255 * 0.9 * self._alpha_filter.x))
 

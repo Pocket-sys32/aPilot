@@ -39,9 +39,10 @@ class MainLayout(Widget):
     self._app_contents = AppContentCache()
     self._app_frame = TiciAppFrame(on_close=self._on_app_closed)
     self._launcher = HoneycombLauncher(build_apps(open_settings=self._on_settings_clicked), on_launch=self._on_app_launch)
+    self._settings_layout = SettingsLayout()
     self._layouts: dict[MainState, Widget] = {
       MainState.HOME: self._home_layout,
-      MainState.SETTINGS: SettingsLayout(),
+      MainState.SETTINGS: self._settings_layout,
       MainState.ONROAD: AugmentedRoadView(),
       MainState.APPS: self._launcher,
       MainState.APP: self._app_frame,
@@ -66,11 +67,11 @@ class MainLayout(Widget):
 
   def _setup_callbacks(self):
     self._sidebar.set_callbacks(on_settings=self._on_settings_clicked,
-                                on_flag=self._on_bookmark_clicked,
-                                open_settings=lambda: self.open_settings(PanelType.TOGGLES),
-                                on_home=self._on_home_clicked)
-    self._layouts[MainState.HOME]._setup_widget.set_open_settings_callback(lambda: self.open_settings(PanelType.FIREHOSE))
-    self._layouts[MainState.SETTINGS].set_callbacks(on_close=self._set_mode_for_state)
+                                 on_flag=self._on_bookmark_clicked,
+                                 open_settings=lambda: self.open_settings(PanelType.TOGGLES),
+                                 on_home=self._on_home_clicked)
+    self._home_layout._setup_widget.set_open_settings_callback(lambda: self.open_settings(PanelType.FIREHOSE))
+    self._settings_layout.set_callbacks(on_close=self._set_mode_for_state)
 
     for layout in (self._layouts[MainState.ONROAD], self._home_body_layout):
       layout.set_click_callback(self._on_onroad_clicked)
@@ -113,7 +114,7 @@ class MainLayout(Widget):
       self._layouts[self._current_mode].show_event()
 
   def open_settings(self, panel_type: PanelType):
-    self._layouts[MainState.SETTINGS].set_current_panel(panel_type)
+    self._settings_layout.set_current_panel(panel_type)
     self._set_current_layout(MainState.SETTINGS)
     self._sidebar.set_visible(False)
 
